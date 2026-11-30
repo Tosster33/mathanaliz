@@ -1351,7 +1351,10 @@ def run_study(raw, xmin, xmax):
         nd = nondifferentiable_points(d1, D, base)
         crit = unique_points(stat + nd + bpts)
         rows, pts = sign_table(d1, crit, D, lo, hi)
-        st.table(rows)
+        st.table([
+            {**r, "Знак": "Плюс (+)" if r["Знак"] == "+" else "Минус (−)" if r["Знак"] == "−" else r["Знак"]}
+            for r in rows
+        ])
         st.write("**Возрастает:**", join_intervals(rows, "+"))
         st.write("**Убывает:**", join_intervals(rows, "−"))
         if note:
@@ -1383,7 +1386,10 @@ def run_study(raw, xmin, xmax):
         nd2 = nondifferentiable_points(d2, D, base)
         crit2 = unique_points(cand + nd2 + nd + bpts)
         rows2, pts2 = sign_table(d2, crit2, D, lo, hi)
-        st.table(rows2)
+        st.table([
+            {**r, "Знак": "Плюс (+)" if r["Знак"] == "+" else "Минус (−)" if r["Знак"] == "−" else r["Знак"]}
+            for r in rows2
+        ])
         st.write("**f″(x) > 0 (выпукла вниз):**", join_intervals(rows2, "+"))
         st.write("**f″(x) < 0 (выпукла вверх):**", join_intervals(rows2, "−"))
         inflections = []
