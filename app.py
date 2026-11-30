@@ -2335,12 +2335,30 @@ def inject_styles():
       div[data-testid="stButton"] button[kind="primary"]:hover { background: #9A4423; border-color: #9A4423; }
       .katex-display { margin: .55em 0; }
 
+    html, body, .stApp {
+        max-width: 100%;
+        overflow-x: hidden !important;
+    }
+
+    .block-container {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+    }
+
       @media (max-width: 700px) {
         .block-container { padding-left: 1rem; padding-right: 1rem; }
         .ms-brand { font-size: 1.4rem; }
         div.st-key-work_mode div[role="radiogroup"] { gap: 1rem; }
-        div.st-key-topic_subtopic div[role="radiogroup"] { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .3rem; }
-      }
+        div.st-key-topic_subtopic div[role="radiogroup"] {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    padding-bottom: .3rem;
+}
+
+div.st-key-topic_subtopic div[role="radiogroup"] label {
+    white-space: normal !important;
+}
     </style>
     """, unsafe_allow_html=True)
 
