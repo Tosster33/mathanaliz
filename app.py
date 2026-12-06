@@ -22,7 +22,7 @@ from sympy.parsing.sympy_parser import (
     standard_transformations,
 )
 
-st.set_page_config(page_title="Math Solver 5.2", page_icon="📘", layout="wide",
+st.set_page_config(page_title="Math Solver 5.3", page_icon="📘", layout="wide",
                    initial_sidebar_state="collapsed")
 
 import engine
@@ -696,6 +696,61 @@ def learning_note(title, idea, formula=None, why=None):
         st.caption("Зачем это нужно: " + why)
 
 
+def fetch_methods(op, *args, timeout=25):
+    """Способы решения из рабочего процесса. None — если построить не удалось."""
+    try:
+        data = heavy(op, *args, timeout=timeout)
+    except ComputationTimeout:
+        if engine.remaining() <= 0:
+            raise
+        return None
+    except Exception:
+        return None
+    return data if data and data.get("methods") else None
+
+
+def render_method_steps(steps):
+    for n, (title, lines) in enumerate(steps, 1):
+        st.markdown(f"**Шаг {n}. {title}**")
+        for line in lines:
+            if line.startswith("T:"):
+                st.markdown(line[2:])
+            else:
+                st.latex(line)
+
+
+def _short(name, limit=30):
+    return name if len(name) <= limit else name[: limit - 1].rstrip() + "…"
+
+
+def render_methods(data):
+    """Блок «Как решать вручную»: тип примера, рекомендуемый способ и альтернативы во вкладках."""
+    methods = data["methods"][:4]
+    best = methods[0]
+    with st.container(border=True):
+        st.markdown("<div class='ms-eyebrow'>Как решать вручную</div>", unsafe_allow_html=True)
+        st.markdown(f"**Что перед нами.** {data['kind']}")
+        st.markdown(f"**Рекомендуемый способ:** {best['name']}")
+        st.markdown(f"**Почему именно он.** {best['why']}")
+        if best.get("caution"):
+            st.caption("Важно: " + best["caution"])
+        if len(methods) > 1:
+            st.caption(f"Способов с тем же ответом: {len(methods)}. Откройте вкладки, чтобы сравнить решения.")
+    if len(methods) == 1:
+        render_method_steps(best["steps"])
+        return
+    tabs = st.tabs([f"{i}. {_short(m['name'])}" for i, m in enumerate(methods, 1)])
+    for i, (tab, m) in enumerate(zip(tabs, methods)):
+        with tab:
+            if i > 0:
+                st.markdown(f"**Когда подходит.** {m['why']}")
+                if m.get("caution"):
+                    st.caption("Важно: " + m["caution"])
+            else:
+                st.caption("Рекомендуемый способ.")
+            render_method_steps(m["steps"])
+
+
 def solve_limit_steps(expr, p, side):
     """Пошаговое решение предела в рабочем процессе. None — если разбор не построен."""
     try:
@@ -765,12 +820,12 @@ def run_limit(raw, point_raw, direction):
             sides = [(None, d_for_forms)]
         shown = False
         for side_title, side in sides:
-            sol = solve_limit_steps(expr, p, side)
-            if sol is None:
+            data = fetch_methods("limit_methods", expr, p, side)
+            if data is None:
                 continue
             if side_title:
                 st.markdown(f"##### {side_title}")
-            render_limit_steps(sol)
+            render_methods(data)
             shown = True
         if not shown:
             st.caption("Для этого предела подробный разбор приёмами не построен, ниже общий порядок действий.")
@@ -860,19 +915,25 @@ def run_sequence_limit(raw):
                       "Мы изучаем, к какому значению приближается общий член aₙ при неограниченном увеличении номера n.",
                       r"\lim_{n\to\infty}a_n=A",
                       "предел помогает понять поведение последовательности на больших номерах, а не её первые несколько членов.")
-        st.markdown("**1. Записываем общий член**")
-        st.latex(rf"a_n={L(expr)}")
-        st.markdown("**2. Исследуем поведение при n → ∞**")
-        try:
-            leading = sp.limit(expr, n, sp.oo)
-            st.latex(rf"\lim_{{n\to\infty}} {L(expr)}={L(leading)}")
-            if expr.is_rational_function(n):
-                num, den = sp.fraction(sp.cancel(expr))
-                st.caption("Для рациональной дроби сравниваем степени числителя и знаменателя и их старшие коэффициенты.")
-                st.latex(rf"a_n=\frac{{{L(num)}}}{{{L(den)}}}")
-        except Exception:
-            st.write("Для точного результата использовано символьное вычисление предела.")
-        st.markdown("**3. Проверяем первые значения**")
+        expr_x = expr.subs(n, x)
+        seq_data = fetch_methods("limit_methods", expr_x, sp.oo, "+")
+        if seq_data is not None:
+            st.caption("Для последовательности заменяем n на непрерывную переменную x: предел при n → ∞ равен пределу функции при x → ∞. Дальше работают те же приёмы, что и для функций.")
+            render_methods(seq_data)
+        else:
+            st.markdown("**1. Записываем общий член**")
+            st.latex(rf"a_n={L(expr)}")
+            st.markdown("**2. Исследуем поведение при n → ∞**")
+            try:
+                leading = sp.limit(expr, n, sp.oo)
+                st.latex(rf"\lim_{{n\to\infty}} {L(expr)}={L(leading)}")
+                if expr.is_rational_function(n):
+                    num, den = sp.fraction(sp.cancel(expr))
+                    st.caption("Для рациональной дроби сравниваем степени числителя и знаменателя и их старшие коэффициенты.")
+                    st.latex(rf"a_n=\frac{{{L(num)}}}{{{L(den)}}}")
+            except Exception:
+                st.write("Для точного результата использовано символьное вычисление предела.")
+        st.markdown("**Проверяем первые значения**")
         values = []
         for k in (1, 2, 5, 10, 100):
             try:
@@ -954,6 +1015,21 @@ def render_steps(steps):
 
 def antiderivative_with_steps(expr, pts, steps_slot=None):
     """Первообразная с пошаговым выводом. Возвращает (F, результат_проверки) или (None, None)."""
+    methods_data = fetch_methods("integral_methods", expr, timeout=30)
+    if methods_data is not None:
+        candidate = methods_data["methods"][0]["value"]
+        check = run_check("check_antiderivative", candidate, expr, pts)
+        if check[0] != "bad":
+            def show():
+                learning_note("первообразная", "Первообразная F(x) — функция, производная которой равна подынтегральной функции f(x). Поэтому результат всегда можно проверить дифференцированием.", r"\int f(x)\,dx=F(x)+C,\quad F'(x)=f(x)")
+                render_methods(methods_data)
+            if steps_slot is not None:
+                with steps_slot.container():
+                    with st.expander("Показать пошаговое решение", expanded=False):
+                        show()
+            else:
+                show()
+            return candidate, check
     data = None
     try:
         data = heavy("integration_steps", expr, timeout=20)
@@ -1110,19 +1186,25 @@ def run_taylor(raw, point_raw, degree):
     with st.expander("Показать пошаговое решение", expanded=False):
         learning_note("ряд Тейлора", "Многочлен Тейлора заменяет исходную функцию многочленом, который вблизи точки a совпадает с ней по значениям производных до выбранного порядка.", r"T_n(x)=\sum_{k=0}^{n}\frac{f^{(k)}(a)}{k!}(x-a)^k", "центр разложения a задаёт точку локального приближения, а факториал k! обязателен в каждом коэффициенте.")
         st.info("Для обычного многочлена Тейлора до порядка n нужны значения производных f(a), f′(a), …, f⁽ⁿ⁾(a). Если функция или одна из этих производных не существует в точке a, стандартное построение в этой точке неприменимо.")
-        st.write("Формула Тейлора около точки a:")
-        st.latex(r"f(x)=\sum_{k=0}^{n}\frac{f^{(k)}(a)}{k!}(x-a)^k+o\left((x-a)^n\right)")
-        st.write(f"Находим производные до порядка {n} и их значения при a = {sp.sstr(point)}:")
-        if regular:
-            st.latex(r"\begin{aligned}" + r"\\".join(lines) + r"\end{aligned}")
+        taylor_data = fetch_methods("taylor_methods", expr, point, n)
+        if taylor_data is not None:
+            render_methods(taylor_data)
+            if regular:
+                taylor_comparison_plot(expr, poly, point, n)
         else:
-            st.warning("В точке разложения функция или её производные не определены. Ниже показано разложение, которое нашёл SymPy.")
-            if lines:
+            st.write("Формула Тейлора около точки a:")
+            st.latex(r"f(x)=\sum_{k=0}^{n}\frac{f^{(k)}(a)}{k!}(x-a)^k+o\left((x-a)^n\right)")
+            st.write(f"Находим производные до порядка {n} и их значения при a = {sp.sstr(point)}:")
+            if regular:
                 st.latex(r"\begin{aligned}" + r"\\".join(lines) + r"\end{aligned}")
-        show_math("Разложение с остаточным членом", result, simplify=False)
-        show_math("Многочлен Тейлора", poly)
-        if regular:
-            taylor_comparison_plot(expr, poly, point, n)
+            else:
+                st.warning("В точке разложения функция или её производные не определены. Ниже показано разложение, которое нашёл SymPy.")
+                if lines:
+                    st.latex(r"\begin{aligned}" + r"\\".join(lines) + r"\end{aligned}")
+            show_math("Разложение с остаточным членом", result, simplify=False)
+            show_math("Многочлен Тейлора", poly)
+            if regular:
+                taylor_comparison_plot(expr, poly, point, n)
 
 
 # ------------------------------------------------------------
@@ -2440,11 +2522,11 @@ def main():
 
     if work_mode == "История и статистика":
         render_history()
-        st.markdown('<div class="ms-footer">Math Solver 5.2 · Учебный математический помощник</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ms-footer">Math Solver 5.3 · Учебный математический помощник</div>', unsafe_allow_html=True)
         return
     if work_mode == "Тренажёр":
         render_trainer()
-        st.markdown('<div class="ms-footer">Math Solver 5.2 · Учебный математический помощник</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ms-footer">Math Solver 5.3 · Учебный математический помощник</div>', unsafe_allow_html=True)
         return
     if mode == "Предел":
         page_title("Вычисление предела", "Предел")
@@ -2557,7 +2639,7 @@ def main():
         if "job_stu" in st.session_state:
             guarded(run_study, *st.session_state["job_stu"])
 
-    st.markdown('<div class="ms-footer">Math Solver 5.2 · Учебный математический помощник</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ms-footer">Math Solver 5.3 · Учебный математический помощник</div>', unsafe_allow_html=True)
 
 
 def run_derivative(raw, order):
@@ -2571,7 +2653,12 @@ def run_derivative(raw, order):
     with st.expander("Показать пошаговое решение", expanded=False):
         show_math("Исходная функция", expr)
         if order == 1:
-            explain_derivative(expr)
+            data = fetch_methods("derivative_methods", expr)
+            if data is not None:
+                learning_note("производная", "Производная показывает мгновенную скорость изменения функции; геометрически это наклон касательной к графику.", r"f'(x)=\lim_{h\to0}\frac{f(x+h)-f(x)}{h}")
+                render_methods(data)
+            else:
+                explain_derivative(expr)
         else:
             st.write(f"Производная {order}-го порядка получается последовательным дифференцированием. На каждом шаге результат предыдущего шага становится новой функцией, которую дифференцируем ещё раз.")
             st.caption("Например, вторая производная описывает изменение самой производной и помогает исследовать выпуклость графика.")

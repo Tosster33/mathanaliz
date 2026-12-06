@@ -440,26 +440,33 @@ def _attempt(steps, fn, *args):
 
 _ACTIVE = set()
 
+TECHNIQUES = [
+    ("direct", _direct, False), ("poly", _polynomial_infinity, False),
+    ("rational_inf", _rational_infinity, False), ("sign", _nonzero_over_zero, True),
+    ("factor", _rational_cancel, True), ("exp_log", _one_to_infinity, True),
+    ("remarkable", _remarkable_first, True), ("divide_leading", _divide_leading, True),
+    ("conjugate", _conjugate, True), ("common_den", _infinity_minus_infinity, True),
+    ("zero_inf", _zero_times_infinity, True), ("lhopital", _lhopital, True),
+    ("principal", _principal_parts, True),
+]
 
-def _solve(e, p, d, steps, depth):
+
+def _solve(e, p, d, steps, depth, only=None):
     key = (sp.srepr(e), sp.srepr(p), d)
     if depth > MAX_DEPTH or key in _ACTIVE:
         return None
     _ACTIVE.add(key)
     try:
-        return _solve_inner(e, p, d, steps, depth)
+        return _solve_inner(e, p, d, steps, depth, only)
     finally:
         _ACTIVE.discard(key)
 
 
-def _solve_inner(e, p, d, steps, depth):
-    for fn, extra in (
-        (_direct, ()), (_polynomial_infinity, ()), (_rational_infinity, ()),
-        (_nonzero_over_zero, (depth,)), (_rational_cancel, (depth,)), (_one_to_infinity, (depth,)),
-        (_remarkable_first, (depth,)), (_divide_leading, (depth,)), (_conjugate, (depth,)),
-        (_infinity_minus_infinity, (depth,)), (_zero_times_infinity, (depth,)),
-        (_lhopital, (depth,)), (_principal_parts, (depth,)),
-    ):
+def _solve_inner(e, p, d, steps, depth, only=None):
+    for tid, fn, needs_depth in TECHNIQUES:
+        if only is not None and tid not in only:
+            continue
+        extra = (depth,) if needs_depth else ()
         val = _attempt(steps, fn, e, p, d, steps, *extra)
         if val is not None:
             return val
@@ -469,6 +476,7 @@ def _solve_inner(e, p, d, steps, depth):
 FORM_TEX = {
     "0/0": r"\frac{0}{0}", "∞/∞": r"\frac{\infty}{\infty}", "0·∞": r"0\cdot\infty",
     "∞−∞": r"\infty-\infty", "1^∞": r"1^{\infty}", "0^0": r"0^{0}", "∞^0": r"\infty^{0}",
+    "c/0": r"\frac{c}{0}",
 }
 
 
@@ -480,6 +488,10 @@ def _form_name(e, p, d):
             form = _form(num, den, p, d)
             if form:
                 return form
+            if not p.is_infinite:
+                ln_, ld_ = _lim(num, p, d), _lim(den, p, d)
+                if _finite(ln_) and ln_ != 0 and ld_ == 0:
+                    return "c/0"
         if e.is_Mul:
             lims = [_lim(a, p, d) for a in e.args]
             if any(v == 0 for v in lims) and any(_is_inf(v) for v in lims):
@@ -509,7 +521,9 @@ def _intro_step(e, p, d):
     shown = r"\text{не определено}" if val.has(sp.nan) else tex(val)
     lines = [rf"f({tex(p)})\to {shown}"]
     form = _form_name(e, p, d)
-    if form:
+    if form == "c/0":
+        lines.append(r"\text{Подстановка даёт }\frac{c}{0}\text{, где }c\ne0\text{: предел бесконечен.}")
+    elif form:
         lines.append(rf"\text{{Прямая подстановка не даёт числа: неопределённость вида }}{FORM_TEX[form]}")
     else:
         lines.append(r"\text{Прямая подстановка не даёт конечного числа.}")
@@ -529,3 +543,150 @@ def limit_solution(expr, p, d="+"):
             rf"{_L(expr, p, d)}{tex(expr)}={tex(value)}",
             r"\text{Подробный разбор для этого вида предела автоматически не построен.}"])]
     return {"steps": steps, "value": value, "method": bool(used)}
+
+
+# ------------------------------------------------------------
+# Способы решения: классификация, выбор и альтернативы
+# ------------------------------------------------------------
+CANON = {  # способ -> набор внутренних приёмов
+    "direct": {"direct"}, "leading": {"poly", "rational_inf", "divide_leading"},
+    "sign": {"sign"}, "factor": {"factor"}, "exp_log": {"exp_log"},
+    "remarkable": {"remarkable"}, "conjugate": {"conjugate"},
+    "common_den": {"common_den"}, "zero_inf": {"zero_inf"},
+    "lhopital": {"lhopital"}, "principal": {"principal"},
+}
+METHOD_NAMES = {
+    "direct": "Прямая подстановка",
+    "leading": "Деление на старшую степень",
+    "sign": "Анализ знака знаменателя",
+    "factor": "Разложение на множители и сокращение",
+    "exp_log": "Логарифмирование: u^v = e^{v ln u}",
+    "remarkable": "Замечательные пределы",
+    "conjugate": "Умножение на сопряжённое выражение",
+    "common_den": "Приведение к общему знаменателю",
+    "zero_inf": "Преобразование 0·∞ в дробь",
+    "lhopital": "Правило Лопиталя",
+    "principal": "Эквивалентные бесконечно малые (главные части)",
+}
+METHOD_WHY = {
+    "direct": "Функция определена и непрерывна в этой точке, поэтому предел равен её значению. Это всегда первая попытка.",
+    "leading": "При x → ∞ главную роль играют старшие степени. Делим числитель и знаменатель на старшую степень x: все остальные слагаемые вида c/xᵏ стремятся к нулю.",
+    "sign": "Числитель стремится к ненулевому числу, а знаменатель к нулю, поэтому ответ ±∞. Знак определяется знаком знаменателя с нужной стороны.",
+    "factor": "Это дробь из многочленов (или рациональных выражений) вида 0/0. Числитель и знаменатель делятся на (x − a); после сокращения неопределённость исчезает. Для рациональных дробей это обычно самый короткий путь.",
+    "exp_log": "Неопределённости 1^∞, 0⁰ и ∞⁰ раскрываются через тождество u^v = e^{v·ln u}: задача сводится к пределу показателя v·ln u (для 1^∞ достаточно v·(u − 1)).",
+    "remarkable": "В выражении виден вид sin u / u, tg u / u, (eᵘ − 1)/u, ln(1 + u)/u или (1 − cos u)/u² при u → 0. Это замечательные пределы с известными значениями (1, 1, 1, 1 и ½).",
+    "conjugate": "В выражении есть иррациональность (корень) в разности или в числителе или знаменателе. Умножение на сопряжённое по формуле (a − b)(a + b) = a² − b² убирает корни и снимает неопределённость.",
+    "common_den": "Неопределённость ∞ − ∞ раскрывается объединением слагаемых в одну дробь: для дроби уже есть приёмы (сокращение, Лопиталь).",
+    "zero_inf": "Произведение 0·∞ переписываем как дробь u·v = u/(1/v) и дальше решаем как 0/0 или ∞/∞ (обычно правилом Лопиталя).",
+    "lhopital": "Универсальный способ для неопределённостей 0/0 и ∞/∞: отношение функций заменяется отношением производных. Условия: производные существуют, а предел отношения производных существует. Часто длиннее, чем специальные приёмы.",
+    "principal": "Заменяем числитель и знаменатель их главными (первыми ненулевыми) членами разложения в ряд Тейлора, например sin t ∼ t, 1 − cos t ∼ t²/2, eᵗ − 1 ∼ t, ln(1 + t) ∼ t. Остаётся предел простого отношения.",
+}
+
+
+def _has_trig_exp(e):
+    return e.has(sp.sin, sp.cos, sp.tan, sp.cot, sp.asin, sp.acos, sp.atan, sp.exp, sp.log, sp.sinh, sp.cosh)
+
+
+def _describe(e, p, d, form):
+    where = f"x → {sp.sstr(p)}" + ("" if p.is_infinite or d == "+-" else ("⁺" if d == "+" else "⁻"))
+    traits = []
+    if e.is_rational_function(x) and sp.fraction(e)[1].has(x):
+        traits.append("рациональная дробь")
+    elif _has_sqrt(e):
+        traits.append("с корнем")
+    if e.has(sp.sin, sp.cos, sp.tan, sp.asin, sp.atan):
+        traits.append("с тригонометрическими функциями")
+    if e.has(sp.exp, sp.log):
+        traits.append("с показательной или логарифмической функцией")
+    t = (", " + ", ".join(traits)) if traits else ""
+    if form == "c/0":
+        f = "при подстановке получается c/0: это не неопределённость, предел бесконечный, нужно определить знак"
+    else:
+        f = f"неопределённость вида {form}" if form else "неопределённости при подстановке нет"
+    return f"Предел при {where}: {f}{t}."
+
+
+def _preference(e, p, d, form):
+    """Порядок способов так, как выбрал бы преподаватель."""
+    rational = e.is_rational_function(x)
+    sqrt = _has_sqrt(e)
+    small = _has_trig_exp(e)
+    algebraic = not _has_trig_exp(e)
+    if form == "c/0":
+        base = ["sign"]
+    elif form is None:
+        base = ["direct", "leading"] if algebraic else ["direct"]
+    elif form == "0/0":
+        if rational:
+            base = ["factor", "lhopital", "principal"]
+        elif sqrt and not e.has(sp.sin, sp.cos, sp.tan, sp.exp, sp.log):
+            base = ["conjugate", "lhopital", "principal"]
+        elif small:
+            base = ["remarkable", "principal", "lhopital"]
+        else:
+            base = ["lhopital", "principal", "conjugate"]
+    elif form == "∞/∞":
+        base = ["leading", "lhopital"] if algebraic else ["lhopital"]
+    elif form == "∞−∞":
+        base = ["conjugate", "common_den"] if sqrt else ["common_den", "conjugate"]
+    elif form == "0·∞":
+        base = ["zero_inf"]
+    else:
+        base = ["exp_log"]
+    rest = [m for m in CANON if m not in base and not (m == "leading" and not algebraic)]
+    return base + rest
+
+
+def _caution(method, e, p, d):
+    """Предупреждение, когда формально применимый способ нежелателен."""
+    if method == "lhopital":
+        try:
+            num, den = sp.fraction(e)
+            if _match_small(num, p, d) or _match_small(den, p, d):
+                return ("Осторожно: для пределов вида sin u / u правило Лопиталя формально даст верный ответ, "
+                        "но это круговое рассуждение: сам предел sin x / x используется при выводе (sin x)′ = cos x. "
+                        "В учебных работах здесь требуют замечательный предел.")
+        except Exception:
+            pass
+        if e.is_rational_function(x):
+            return "Работает, но для рациональных дробей сокращение или деление на старшую степень обычно короче."
+    return None
+
+
+def limit_methods(expr, p, d="+"):
+    """Возвращает все применимые способы решения предела, рекомендуемый первым.
+
+    {"kind": ..., "methods": [{"id","name","why","caution","steps","value"}...], "value": ответ}
+    """
+    value = _lim(expr, p, d)
+    form = None
+    try:
+        form = _form_name(expr, p, d)
+    except Exception:
+        pass
+    methods = []
+    seen_steps = set()
+    for mid in _preference(expr, p, d, form):
+        steps = []
+        try:
+            val = _solve(expr, p, d, steps, 0, only=CANON[mid])
+        except Exception:
+            val = None
+        if val is None or not steps or not _same(val, value):
+            continue
+        if not steps[0][0].startswith("Подставляем") and mid != "direct":
+            steps.insert(0, _intro_step(expr, p, d))
+        sig = tuple(t for t, _ in steps)
+        if sig in seen_steps:
+            continue
+        seen_steps.add(sig)
+        name, why = METHOD_NAMES[mid], METHOD_WHY[mid]
+        if mid == "exp_log" and form == "1^∞":
+            name = "Второй замечательный предел (1^∞)"
+            why = ("Неопределённость 1^∞ — случай второго замечательного предела: (1 + u)^{1/u} → e при u → 0. "
+                   "Общий приём: u^v = e^{v·ln u}, а при u → 1 имеем ln u ∼ u − 1, поэтому достаточно найти предел v·(u − 1).")
+        methods.append({
+            "id": mid, "name": name, "why": why,
+            "caution": _caution(mid, expr, p, d), "steps": steps, "value": val,
+        })
+    return {"kind": _describe(expr, p, d, form), "form": form, "methods": methods, "value": value}

@@ -213,6 +213,13 @@ def _ops():
         "_sleep": _sleep, "_ping": _ping,
     }
     ops["limit_solution"] = limit_steps.limit_solution
+    ops["limit_methods"] = limit_steps.limit_methods
+    import methods_derivative
+    ops["derivative_methods"] = methods_derivative.derivative_methods
+    import methods_integral
+    ops["integral_methods"] = methods_integral.integral_methods
+    import methods_taylor
+    ops["taylor_methods"] = methods_taylor.taylor_methods
     ops.update(checks.OPS)
     return ops
 
