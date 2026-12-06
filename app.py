@@ -1542,15 +1542,6 @@ def set_formula_template(key, value):
 
 
 def function_input(label, default, key):
-    # Шаблоны вынесены в popover, чтобы не перегружать рабочую область.
-    with st.popover("Шаблоны формул"):
-        st.caption("Выбери заготовку — её можно сразу изменить в поле ниже.")
-        cols = st.columns(2)
-        for i, (title, value) in enumerate(FORMULA_TEMPLATES):
-            cols[i % 2].button(
-                title, key=f"template_{key}_{i}", use_container_width=True,
-                on_click=set_formula_template, args=(key, value),
-            )
     raw = st.text_input(label, default, key=key,
                         placeholder="Например: x**2 + 3*sin(x)",
                         help="Можно вводить x^2, 2x, sin(x), sqrt(x), ln(x), exp(x) и другие поддерживаемые выражения.")
@@ -2535,8 +2526,6 @@ def main():
         if limit_kind == "Предел последовательности":
             with st.container(border=True):
                 st.caption("Пример: (3*n+1)/(n+2). Найдём, к чему стремится общий член при n → ∞.")
-                st.button("Вставить пример", key="example_sequence_limit",
-                          on_click=set_example, args=({"seq_f": "(3*n+1)/(n+2)"},))
                 raw = st.text_input("Общий член последовательности aₙ", "(3*n+1)/(n+2)", key="seq_f",
                                     placeholder="Например: (3*n+1)/(n+2)")
                 try:
@@ -2552,8 +2541,6 @@ def main():
         else:
             with st.container(border=True):
                 st.caption("Пример: sin(x)/x при x → 0. Здесь используется первый замечательный предел.")
-                st.button("Вставить пример", key="example_limit", on_click=set_example,
-                          args=({"lim_f": "sin(x)/x", "lim_p": "0", "lim_d": "Обычный предел"},))
                 raw = function_input("Функция f(x)", "sin(x)/x", "lim_f")
                 c1, c2 = st.columns([1, 1])
                 point_raw = c1.text_input("К чему стремится x", "0", key="lim_p", help="Например: 0, 2, oo или -oo")
@@ -2567,8 +2554,6 @@ def main():
         page_title("Производная", "Производная")
         with st.container(border=True):
             st.caption("Пример: x**2*sin(x). В решении встретятся правило произведения и цепное правило.")
-            st.button("Вставить пример", key="example_derivative", on_click=set_example,
-                      args=({"der_f": "x**2*sin(x)", "der_n": 1},))
             raw = function_input("Функция f(x)", "x**2*sin(x)", "der_f")
             order = st.number_input("Порядок производной", min_value=1, max_value=10, value=1, step=1, key="der_n")
             if st.button("Найти производную", type="primary", key="der_go"):
@@ -2580,8 +2565,6 @@ def main():
         page_title("Интеграл", "Интеграл")
         with st.container(border=True):
             st.caption("Пример: exp(-x). Для определённого интеграла можно взять границы от 0 до 1.")
-            st.button("Вставить пример", key="example_integral", on_click=set_example,
-                      args=({"int_f": "exp(-x)", "int_b": True, "int_a": "0", "int_c": "1"},))
             raw = function_input("Подынтегральная функция", "x**2", "int_f")
             bounded = st.checkbox("Определённый интеграл", key="int_b")
             a_raw, b_raw = "0", "1"
@@ -2598,8 +2581,6 @@ def main():
         page_title("Разложение в ряд Тейлора", "Ряд Тейлора")
         with st.container(border=True):
             st.caption("Пример: sqrt(1+3*x) около нуля до пятого порядка.")
-            st.button("Вставить пример", key="example_taylor", on_click=set_example,
-                      args=({"tay_f": "sqrt(1+3*x)", "tay_p": "0", "tay_n": 5},))
             raw = function_input("Функция f(x)", "sqrt(1+3*x)", "tay_f")
             c1, c2 = st.columns(2)
             point_raw = c1.text_input("Точка разложения", "0", key="tay_p")
@@ -2613,8 +2594,6 @@ def main():
         page_title("Уравнения касательной и нормали", "Касательная и нормаль")
         with st.container(border=True):
             st.caption("Пример: sqrt(x**2+5) в точке x₀ = 2.")
-            st.button("Вставить пример", key="example_tangent", on_click=set_example,
-                      args=({"tan_f": "sqrt(x**2+5)", "tan_x": "2", "tan_w": 4.0},))
             raw = function_input("Функция f(x)", "sqrt(x**2+5)", "tan_f")
             c1, c2 = st.columns(2)
             x0_raw = c1.text_input("Абсцисса точки касания x₀", "2", key="tan_x")
@@ -2628,8 +2607,6 @@ def main():
         page_title("Полное исследование функции", "Исследование функции")
         with st.container(border=True):
             st.caption("Пример: x**2/(x**2-4). У функции есть две вертикальные асимптоты.")
-            st.button("Вставить пример", key="example_study", on_click=set_example,
-                      args=({"stu_f": "x**2/(x**2-4)", "stu_a": -6.0, "stu_b": 6.0},))
             raw = function_input("Функция f(x)", "x**2/(x**2-4)", "stu_f")
             c1, c2 = st.columns(2)
             xmin = c1.number_input("Левая граница графика", value=-6.0, key="stu_a")
